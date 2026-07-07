@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Surd Invaders</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- KaTeX CSS & JS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        body {
+            background-color: #0f172a;
+            color: white;
+            font-family: 'Press Start 2P', cursive;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 600px;
+            height: 800px;
+            background: #000;
+            box-shadow: 0 0 30px rgba(56, 189, 248, 0.3);
+            border: 2px solid #38bdf8;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        #game-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        #dom-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        .invader {
+            position: absolute;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: rgba(30, 41, 59, 0.9);
+            border: 2px solid #ef4444;
+            border-radius: 8px;
+            box-shadow: 0 0 10px #ef4444;
+            transition: opacity 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+            transform: translate(-50%, -50%); 
+        }
+
+        .invader.small {
+            border-color: #fb923c;
+            box-shadow: 0 0 10px #fb923c;
+        }
+
+        .boss {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(15, 23, 42, 0.95);
+            border: 3px solid #a855f7;
+            border-radius: 12px;
+            box-shadow: 0 0 20px #a855f7;
+            transform: translate(-50%, -50%);
+            padding: 15px;
+            text-align: center;
+            width: 240px;
+        }
+
+        .boss .boss-title {
+            font-size: 0.6rem;
+            color: #d8b4fe;
+            margin-bottom: 5px;
+            letter-spacing: 1px;
+        }
+
+        .boss .targets-ui {
+            font-size: 0.5rem;
+            color: #fde047;
+            margin-top: 8px;
+            letter-spacing: 1px;
+        }
+
+        .katex {
+            font-size: 1.2rem;
+            color: white;
+        }
+
+        .boss .katex {
+            font-size: 1.6rem;
+            color: #e879f9;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="game-canvas" width="600" height="800"></canvas>
+        <div id="dom-layer"></div>
+        
+        <div id="ui-layer" class="p-4 flex flex-col gap-1">
+            <div class="flex justify-between items-start w-full">
+                <div class="text-sky-400 text-[10px]">SCORE: <span id="score">0</span></div>
+                <div class="text-rose-400 text-[10px]">LIVES: <span id="lives">3</span></div>
+            </div>
+            <div class="flex justify-between items-center w-full mt-1">
+                <div class="text-fuchsia-400 text-[8px]">COMBO: <span id="combo">1</span>x</div>
+                <div class="text-emerald-400 text-[8px]">LEVEL: <span id="level-display">1</span> (TARGET: <span id="target-display">2</span>)</div>
+            </div>
+        </div>
+
+        <!-- Start / Game Over Screens -->
+        <div id="overlay-screen" class="absolute inset-0 bg-black/85 z-20 flex flex-col items-center justify-center pointer-events-auto p-6">
+            <h1 id="screen-title" class="text-3xl text-sky-400 mb-4 text-center leading-relaxed drop-shadow-[0_0_15px_rgba(56,189,248,0.8)]">SURD<br>INVADERS</h1>
+            
+            <div id="welcome-panel" class="flex flex-col items-center w-full">
+                <p id="screen-desc" class="text-[9px] text-slate-300 mb-6 text-center max-w-sm leading-loose">
+                    <span class="text-yellow-400">LEFT/RIGHT ARROWS</span> to move.<br>
+                    <span class="text-yellow-400">SPACEBAR</span> to shoot.<br><br>
+                    1. Your weapon frequency is <span class="text-yellow-400 font-bold">fixed</span> to your Ship's target value.<br>
+                    2. Shoot only the surds that evaluate to your active target.<br>
+                    3. Shooting non-matching decoy surds splits them!<br>
+                    4. As you clear levels, <span class="text-emerald-400 font-bold">invaders fall much faster</span> and your target number shifts!<br>
+                    5. Non-matching decoys are safe to <span class="text-sky-400">DODGE</span> at the bottom!
+                </p>
+                <div class="flex gap-4 mb-4">
+                    <button id="start-btn" class="px-5 py-3 bg-sky-500 hover:bg-sky-400 text-black font-bold rounded transition-colors cursor-pointer text-[10px]">
+                        START MISSION
+                    </button>
+                    <button id="show-leaderboard-btn" class="px-5 py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded transition-colors cursor-pointer text-[10px]">
+                        LEADERBOARD
+                    </button>
+                </div>
+            </div>
+
+            <!-- Submit Score Section -->
+            <div id="submit-panel" class="hidden flex flex-col items-center w-full max-w-xs mb-6">
+                <p class="text-[10px] text-yellow-400 mb-3 text-center">SUBMIT YOUR HIGH SCORE!</p>
+                <div class="flex gap-2 w-full">
+                    <input id="player-name-input" type="text" maxlength="10" placeholder="PILOT NAME" class="bg-slate-900 border border-slate-700 text-white text-[11px] px-3 py-2 rounded focus:outline-none focus:border-sky-500 flex-grow text-center uppercase">
+                    <button id="submit-score-btn" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[10px] rounded transition-colors">
+                        SUBMIT
+                    </button>
+                </div>
+                <div id="submit-status" class="text-[9px] mt-2 text-slate-400"></div>
+            </div>
+
+            <!-- Leaderboard Table Container -->
+            <div id="leaderboard-panel" class="hidden w-full max-w-md bg-slate-950 border border-slate-800 p-4 rounded-lg flex flex-col items-center">
+                <h2 class="text-sm text-purple-400 mb-3 tracking-widest">TOP PILOTS</h2>
+                <div id="leaderboard-loading" class="text-[9px] text-slate-500 py-4">LOADING SCORES...</div>
+                <table id="leaderboard-table" class="w-full text-left text-[9px] mb-4 hidden">
+                    <thead>
+                        <tr class="border-b border-slate-800 text-slate-400">
+                            <th class="py-1">POS</th>
+                            <th class="py-1">NAME</th>
+                            <th class="py-1 text-right">SCORE</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leaderboard-rows">
+                        <!-- Dynamic rows dynamically generated -->
+                    </tbody>
+                </table>
+                <button id="close-leaderboard-btn" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-[9px] rounded transition-colors">
+                    BACK
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase Configuration & Global Implementation -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const defaultFirebaseConfig = {
+            apiKey: "",
+            authDomain: "default-app.firebaseapp.com",
+            projectId: "default-app",
+            storageBucket: "default-app.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:1234:web:1234"
+        };
+
+        const firebaseConfig = typeof __firebase_config !== 'undefined' 
+            ? JSON.parse(__firebase_config) 
+            : defaultFirebaseConfig;
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'surd-invaders-default';
+
+        let user = null;
+
+        const initAuth = async () => {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Auth init failure: ", error);
+            }
+        };
+
+        initAuth();
+
+        onAuthStateChanged(auth, (u) => {
+            user = u;
+        });
+
+        async function fetchLeaderboard() {
+            if (!user) return [];
+            try {
+                const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard');
+                const querySnapshot = await getDocs(colRef);
+                const scores = [];
+                querySnapshot.forEach((doc) => {
+                    const data = doc.data();
+                    scores.push({
+                        name: data.name || 'PILOT',
+                        score: Number(data.score) || 0,
+                        timestamp: data.timestamp || 0
+                    });
+                });
+                
+                scores.sort((a, b) => b.score - a.score || a.timestamp - b.timestamp);
+                return scores.slice(0, 10);
+            } catch (e) {
+                console.error("Error reading leaderboard: ", e);
+                return [];
+            }
+        }
+
+        async function submitScore(name, score) {
+            if (!user) return false;
+            try {
+                const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard');
+                await addDoc(colRef, {
+                    name: name.toUpperCase() || 'ANONYMOUS',
+                    score: Number(score),
+                    userId: user.uid,
+                    timestamp: Date.now()
+                });
+                return true;
+            } catch (e) {
+                console.error("Error saving score: ", e);
+                return false;
+            }
+        }
+
+        window.FirebaseAPI = {
+            fetchLeaderboard,
+            submitScore,
+            isLoaded: () => !!user
+        };
+    </script>
+
+    <!-- Main Game Script -->
+    <script>
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const domLayer = document.getElementById('dom-layer');
+        const scoreEl = document.getElementById('score');
+        const livesEl = document.getElementById('lives');
+        const comboEl = document.getElementById('combo');
+        const levelDisplayEl = document.getElementById('level-display');
+        const targetDisplayEl = document.getElementById('target-display');
+        
+        const overlayScreen = document.getElementById('overlay-screen');
+        const startBtn = document.getElementById('start-btn');
+        const screenTitle = document.getElementById('screen-title');
+        const screenDesc = document.getElementById('screen-desc');
+        
+        // Panels
+        const welcomePanel = document.getElementById('welcome-panel');
+        const submitPanel = document.getElementById('submit-panel');
+        const leaderboardPanel = document.getElementById('leaderboard-panel');
+        const showLeaderboardBtn = document.getElementById('show-leaderboard-btn');
+        const closeLeaderboardBtn = document.getElementById('close-leaderboard-btn');
+        const submitScoreBtn = document.getElementById('submit-score-btn');
+        const playerNameInput = document.getElementById('player-name-input');
+        const submitStatus = document.getElementById('submit-status');
+        const leaderboardTable = document.getElementById('leaderboard-table');
+        const leaderboardRows = document.getElementById('leaderboard-rows');
+        const leaderboardLoading = document.getElementById('leaderboard-loading');
+
+        // Constants
+        const WIDTH = canvas.width;
+        const HEIGHT = canvas.height;
+        const SHIP_SIZE = 40;
+        const DANGER_ZONE_Y = HEIGHT - 180; // Horizon where threat status locks in
+        
+        // Game State
+        let state = {
+            isRunning: false,
+            score: 0,
+            lives: 3,
+            combo: 1,
+            keys: {},
+            lastTime: 0,
+            spawnTimer: 0,
+            spawnInterval: 2400,
+            level: 1,
+            targetValue: 2,
+            levelKills: 0,
+            killsToNextLevel: 10,
+            bossActive: false
+        };
+
+        const possibleTargets = [2, 3, 4, 5, 6];
+
+        // Level Config Rules
+        function getLevelConfig(lvl) {
+            const targetIndex = (lvl - 1) % 5;
+            const targetVal = possibleTargets[targetIndex];
+            
+            const speedMultiplier = 1.0 + (lvl - 1) * 0.20; 
+            const interval = Math.max(800, 2400 - (lvl - 1) * 200);
+            const killsNeeded = 8 + (lvl * 2);
+
+            return {
+                target: targetVal,
+                speedMultiplier: speedMultiplier,
+                spawnInterval: interval,
+                killsNeeded: killsNeeded
+            };
+        }
+
+        // Entities
+        let ship = { x: WIDTH / 2, y: HEIGHT - 80, speed: 380 };
+        let lasers = [];
+        let invaders = [];
+        let boss = null;
+        let particles = [];
+        let stars = [];
+
+        // Init Stars
+        for (let i = 0; i < 100; i++) {
+            stars.push({
+                x: Math.random() * WIDTH, y: Math.random() * HEIGHT,
+                speed: Math.random() * 40 + 10, size: Math.random() * 2
+            });
+        }
+
+        // Input
+        window.addEventListener('keydown', (e) => {
+            state.keys[e.code] = true;
+            if (e.code === 'Space' && state.isRunning) {
+                shootLaser();
+                e.preventDefault();
+            }
+        });
+        window.addEventListener('keyup', (e) => state.keys[e.code] = false);
+        
+        startBtn.addEventListener('click', startGame);
+
+        // Leaderboard UI Interactions
+        showLeaderboardBtn.addEventListener('click', displayLeaderboardView);
+        closeLeaderboardBtn.addEventListener('click', hideLeaderboardView);
+        submitScoreBtn.addEventListener('click', submitPlayerScore);
+
+        async function displayLeaderboardView() {
+            welcomePanel.classList.add('hidden');
+            submitPanel.classList.add('hidden');
+            leaderboardPanel.classList.remove('hidden');
+            leaderboardTable.classList.add('hidden');
+            leaderboardLoading.classList.remove('hidden');
+            leaderboardLoading.innerText = "LOADING SCORES...";
+
+            if (window.FirebaseAPI) {
+                const scores = await window.FirebaseAPI.fetchLeaderboard();
+                leaderboardLoading.classList.add('hidden');
+                leaderboardTable.classList.remove('hidden');
+                leaderboardRows.innerHTML = '';
+                
+                if (scores.length === 0) {
+                    leaderboardRows.innerHTML = `<tr><td colspan="3" class="py-4 text-center text-[8px] text-slate-500">NO SCORES FOUND</td></tr>`;
+                } else {
+                    scores.forEach((s, idx) => {
+                        const tr = document.createElement('tr');
+                        tr.className = "border-b border-slate-900 hover:bg-slate-900";
+                        tr.innerHTML = `
+                            <td class="py-2 text-slate-400">${idx + 1}</td>
+                            <td class="py-2 font-bold text-sky-400">${s.name}</td>
+                            <td class="py-2 text-right text-fuchsia-400">${s.score}</td>
+                        `;
+                        leaderboardRows.appendChild(tr);
+                    });
+                }
+            } else {
+                leaderboardLoading.innerText = "DATABASE OFFLINE";
+            }
+        }
+
+        function hideLeaderboardView() {
+            leaderboardPanel.classList.add('hidden');
+            welcomePanel.classList.remove('hidden');
+        }
+
+        async function submitPlayerScore() {
+            const rawName = playerNameInput.value.trim();
+            if (!rawName) {
+                submitStatus.innerText = "ENTER A NICKNAME!";
+                submitStatus.className = "text-[9px] mt-2 text-rose-500";
+                return;
+            }
+
+            submitScoreBtn.disabled = true;
+            submitScoreBtn.innerText = "SAVING...";
+            submitStatus.innerText = "TRANSMITTING DATA...";
+            submitStatus.className = "text-[9px] mt-2 text-yellow-400";
+
+            if (window.FirebaseAPI) {
+                const success = await window.FirebaseAPI.submitScore(rawName, state.score);
+                if (success) {
+                    submitStatus.innerText = "SCORE SUBMITTED SUCCESSFULLY!";
+                    submitStatus.className = "text-[9px] mt-2 text-emerald-400";
+                    playerNameInput.value = '';
+                    setTimeout(() => {
+                        displayLeaderboardView();
+                    }, 1000);
+                } else {
+                    submitStatus.innerText = "TRANSMISSION ERROR. RETRY.";
+                    submitStatus.className = "text-[9px] mt-2 text-rose-500";
+                    submitScoreBtn.disabled = false;
+                    submitScoreBtn.innerText = "SUBMIT";
+                }
+            } else {
+                submitStatus.innerText = "OFFLINE - CANNOT SUBMIT";
+                submitStatus.className = "text-[9px] mt-2 text-rose-500";
+                submitScoreBtn.disabled = false;
+                submitScoreBtn.innerText = "SUBMIT";
+            }
+        }
+
+        // Smart Surd Generator
+        function generateSurd() {
+            const config = getLevelConfig(state.level);
+            const target = config.target;
+            
+            const isCorrect = Math.random() < 0.45;
+            let val;
+            if (isCorrect) {
+                val = target;
+            } else {
+                do {
+                    val = possibleTargets[Math.floor(Math.random() * possibleTargets.length)];
+                } while (val === target);
+            }
+
+            const isCube = Math.random() > 0.5;
+            const tex = isCube ? `\\sqrt[3]{${val ** 3}}` : `\\sqrt{${val ** 2}}`;
+            return { tex, value: val };
+        }
+
+        // Anti-Overlap Lane Calculation
+        function getSafeSpawnX() {
+            const totalLanes = 5;
+            const laneWidth = WIDTH / totalLanes;
+            let bestLane = 0;
+            let maxMinDist = -Infinity;
+            
+            for (let i = 0; i < totalLanes; i++) {
+                const laneX = laneWidth * i + laneWidth / 2;
+                let minDist = Infinity;
+                
+                for (let inv of invaders) {
+                    if (inv && Math.abs(inv.x - laneX) < 10) {
+                        minDist = Math.min(minDist, inv.y);
+                    }
+                }
+                
+                if (minDist > maxMinDist) {
+                    maxMinDist = minDist;
+                    bestLane = i;
+                }
+            }
+            return laneWidth * bestLane + laneWidth / 2;
+        }
+
+        function spawnInvader(x, y, speedMult = 1, size = 60, forceData = null) {
+            const spawnX = x || getSafeSpawnX();
+            const spawnY = y || -size;
+            const mathData = forceData || generateSurd();
+
+            const el = document.createElement('div');
+            el.className = `invader ${size < 60 ? 'small' : ''}`;
+            el.style.width = `${size}px`;
+            el.style.height = `${size}px`;
+            katex.render(mathData.tex, el, { throwOnError: false });
+            domLayer.appendChild(el);
+
+            const config = getLevelConfig(state.level);
+
+            invaders.push({
+                x: spawnX, y: spawnY,
+                width: size, height: size,
+                speed: (45 + Math.random() * 20) * config.speedMultiplier * speedMult,
+                el: el,
+                value: mathData.value,
+                isSmall: size < 60,
+                hasEvaluatedDodge: false,
+                isDodgeable: false
+            });
+        }
+
+        // Boss Battle: Spawns every 5 levels
+        function spawnBoss() {
+            state.bossActive = true;
+            
+            const el = document.createElement('div');
+            el.className = 'boss';
+            
+            let html = `<div class="boss-title">MOTHERSHIP ELITE</div>`;
+            html += `<div id="boss-tex"></div>`;
+            html += `<div class="targets-ui" id="boss-targets">WAITING ON MATED ENERGY</div>`;
+            el.innerHTML = html;
+            
+            domLayer.appendChild(el);
+
+            const config = getLevelConfig(state.level);
+            const bossTex = `\\sqrt{${config.target ** 2 * 2}} \\div \\sqrt{2}`;
+
+            katex.render(bossTex, el.querySelector('#boss-tex'), { throwOnError: false });
+
+            boss = {
+                x: WIDTH / 2, y: -100,
+                targetY: 150,
+                width: 240, height: 130,
+                speed: 110,
+                direction: 1,
+                el: el,
+                health: 4,
+                shieldTimer: 0,
+                isShieldActive: true,
+                targetValue: config.target,
+                attackTimer: 0
+            };
+        }
+
+        function resetCombo() {
+            if (state.combo > 1) createFloatingText("COMBO DROPPED!", ship.x, ship.y - 40, '#ef4444');
+            state.combo = 1;
+            updateUI();
+        }
+
+        // Shoot Laser
+        function shootLaser() {
+            lasers.push({
+                x: ship.x, y: ship.y - SHIP_SIZE/2,
+                width: 6, height: 20, speed: 650,
+                value: state.targetValue
+            });
+        }
+
+        function triggerSplitter(inv, hitLaserIndex) {
+            resetCombo();
+            createExplosion(inv.x, inv.y, '#fb923c');
+            createFloatingText("SPLIT!", inv.x, inv.y, '#fb923c');
+            
+            inv.el.remove();
+            invaders.splice(invaders.indexOf(inv), 1);
+            lasers.splice(hitLaserIndex, 1);
+
+            // Spawn 2 smaller ones
+            if (!inv.isSmall) {
+                spawnInvader(inv.x - 30, inv.y, 1.4, 40);
+                spawnInvader(inv.x + 30, inv.y, 1.4, 40);
+            }
+        }
+
+        function checkLevelProgression() {
+            const config = getLevelConfig(state.level);
+            if (state.levelKills >= config.killsNeeded) {
+                state.level++;
+                const newConfig = getLevelConfig(state.level);
+                state.targetValue = newConfig.target;
+                state.levelKills = 0;
+                
+                // Sweep clean existing invaders safely
+                invaders.forEach(inv => {
+                    if (inv && inv.el) {
+                        createExplosion(inv.x, inv.y, '#10b981');
+                        inv.el.remove();
+                    }
+                });
+                invaders = []; 
+
+                createFloatingText(`LEVEL UP!`, ship.x, ship.y - 60, '#10b981');
+                createFloatingText(`NEW TARGET: ${state.targetValue}`, WIDTH / 2, HEIGHT / 2, '#38bdf8');
+                
+                state.spawnInterval = newConfig.spawnInterval;
+                updateUI();
+            }
+        }
+
+        function createExplosion(x, y, color) {
+            for (let i = 0; i < 20; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 250,
+                    vy: (Math.random() - 0.5) * 250,
+                    life: 1.0, color: color,
+                    type: 'spark'
+                });
+            }
+        }
+
+        // Renders visual math floaters and combo indicators
+        function createFloatingText(text, x, y, color) {
+            particles.push({
+                x, y, vx: 0, vy: -50,
+                life: 1.5, color: color,
+                text: text, type: 'text'
+            });
+        }
+
+        // --- Game Loop ---
+        function startGame() {
+            overlayScreen.classList.add('hidden');
+            domLayer.innerHTML = '';
+            
+            state = {
+                isRunning: true, score: 0, lives: 3, combo: 1,
+                keys: {}, lastTime: performance.now(),
+                spawnTimer: 0, spawnInterval: 2400,
+                level: 1, targetValue: 2, levelKills: 0,
+                bossActive: false
+            };
+
+            const config = getLevelConfig(state.level);
+            state.targetValue = config.target;
+            state.spawnInterval = config.spawnInterval;
+
+            lasers = []; invaders = []; particles = []; boss = null;
+            
+            updateUI();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function gameOver() {
+            state.isRunning = false;
+            
+            // Safe DOM cleanup
+            invaders.forEach(inv => {
+                if (inv && inv.el) inv.el.remove();
+            });
+            invaders = [];
+
+            if (boss && boss.el) {
+                boss.el.remove();
+                boss = null;
+            }
+
+            overlayScreen.classList.remove('hidden');
+            welcomePanel.classList.add('hidden');
+            leaderboardPanel.classList.add('hidden');
+            
+            submitPanel.classList.remove('hidden');
+            submitScoreBtn.disabled = false;
+            submitScoreBtn.innerText = "SUBMIT";
+            submitStatus.innerText = "";
+            playerNameInput.value = "";
+
+            screenTitle.innerText = "MISSION FAILED";
+            screenTitle.classList.replace('text-sky-400', 'text-rose-500');
+            screenDesc.innerHTML = `Final Score: <span class="text-sky-400 font-bold">${state.score}</span><br>Final Level: <span class="text-emerald-400 font-bold">${state.level}</span><br><br>Practice makes perfect pilots!`;
+        }
+
+        function updateUI() {
+            scoreEl.innerText = state.score;
+            livesEl.innerText = state.lives;
+            comboEl.innerText = state.combo;
+            levelDisplayEl.innerText = state.level;
+            targetDisplayEl.innerText = state.targetValue;
+            comboEl.className = `font-bold ${state.combo > 4 ? 'text-yellow-400 animate-pulse' : 'text-fuchsia-400'}`;
+        }
+
+        function gameLoop(timestamp) {
+            if (!state.isRunning) return;
+            const dt = Math.min((timestamp - state.lastTime) / 1000, 0.1);
+            state.lastTime = timestamp;
+
+            update(dt);
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function update(dt) {
+            // Ship Movement
+            if (state.keys['ArrowLeft'] || state.keys['KeyA']) ship.x -= ship.speed * dt;
+            if (state.keys['ArrowRight'] || state.keys['KeyD']) ship.x += ship.speed * dt;
+            ship.x = Math.max(SHIP_SIZE/2, Math.min(WIDTH - SHIP_SIZE/2, ship.x));
+
+            // Background Stars scrolling
+            stars.forEach(s => { s.y += s.speed * dt; if (s.y > HEIGHT) s.y = 0; });
+
+            // Lasers updates
+            for (let i = lasers.length - 1; i >= 0; i--) {
+                lasers[i].y -= lasers[i].speed * dt;
+                if (lasers[i].y < 0) {
+                    resetCombo(); 
+                    lasers.splice(i, 1);
+                }
+            }
+
+            // Invader Spawning logic
+            if (!state.bossActive) {
+                state.spawnTimer += dt * 1000;
+                if (state.spawnTimer > state.spawnInterval) {
+                    spawnInvader();
+                    state.spawnTimer = 0;
+                }
+                
+                // Spawn elite mothership at every 5th wave
+                if (state.level > 1 && state.level % 5 === 0 && invaders.length === 0) {
+                    spawnBoss();
+                }
+            }
+
+            // Safe Invader Logic loop
+            for (let i = invaders.length - 1; i >= 0; i--) {
+                if (i >= invaders.length) continue; // Boundary guard
+                let inv = invaders[i];
+                if (!inv) continue;
+
+                inv.y += inv.speed * dt;
+                inv.el.style.transform = `translate(${inv.x}px, ${inv.y}px) translate(-50%, -50%)`;
+
+                // Threat locks in early upon crossing Danger Zone boundary
+                if (inv.y > DANGER_ZONE_Y && !inv.hasEvaluatedDodge) {
+                    inv.hasEvaluatedDodge = true;
+                    inv.isDodgeable = (state.targetValue !== inv.value);
+                    
+                    if (inv.isDodgeable) {
+                        inv.el.style.opacity = "0.35";
+                        inv.el.style.borderColor = "#64748b";
+                        inv.el.style.boxShadow = "none";
+                    } else {
+                        inv.el.style.borderColor = "#f43f5e";
+                        inv.el.style.boxShadow = "0 0 15px #f43f5e";
+                    }
+                }
+
+                // Passive Danger at the base edge
+                if (inv.y > HEIGHT + inv.height/2) {
+                    if (!inv.isDodgeable) {
+                        state.lives--;
+                        resetCombo();
+                        createExplosion(inv.x, HEIGHT - 20, '#ef4444');
+                        createFloatingText("MISSED TARGET!", inv.x, HEIGHT - 40, '#ef4444');
+                        if (state.lives <= 0) {
+                            gameOver();
+                            break;
+                        }
+                    } else {
+                        createFloatingText("DODGED!", inv.x, HEIGHT - 40, '#94a3b8');
+                    }
+                    
+                    inv.el.remove();
+                    invaders.splice(i, 1);
+                    updateUI();
+                    continue;
+                }
+
+                // Lasers vs Invaders
+                for (let j = lasers.length - 1; j >= 0; j--) {
+                    let l = lasers[j];
+                    if (l.x > inv.x - inv.width/2 && l.x < inv.x + inv.width/2 &&
+                        l.y > inv.y - inv.height/2 && l.y < inv.y + inv.height/2) {
+                        
+                        if (l.value === inv.value) {
+                            state.score += (15 * state.combo);
+                            state.combo++;
+                            state.levelKills++;
+                            createExplosion(inv.x, inv.y, '#38bdf8');
+                            createFloatingText(`+${15 * (state.combo-1)}`, inv.x, inv.y, '#38bdf8');
+                            inv.el.remove();
+                            invaders.splice(i, 1);
+                            lasers.splice(j, 1);
+                            updateUI();
+                            
+                            checkLevelProgression();
+                        } else {
+                            triggerSplitter(inv, j);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // Boss Combat Logic
+            if (state.bossActive && boss) {
+                if (boss.y < boss.targetY) boss.y += 55 * dt;
+                else {
+                    boss.x += boss.speed * boss.direction * dt;
+                    if (boss.x > WIDTH - 130 || boss.x < 130) boss.direction *= -1;
+                    
+                    boss.attackTimer += dt;
+                    if (boss.attackTimer > 2.8) {
+                        boss.attackTimer = 0;
+                        spawnInvader(boss.x, boss.y + 65, 1.25, 40);
+                    }
+                }
+                
+                boss.el.style.transform = `translate(${boss.x}px, ${boss.y}px) translate(-50%, -50%)`;
+
+                // Lasers vs Boss Core
+                for (let j = lasers.length - 1; j >= 0; j--) {
+                    let l = lasers[j];
+                    if (l.x > boss.x - boss.width/2 && l.x < boss.x + boss.width/2 &&
+                        l.y > boss.y - boss.height/2 && l.y < boss.y + boss.height/2) {
+                        
+                        if (l.value === boss.targetValue) {
+                            boss.health--;
+                            createExplosion(l.x, l.y, '#e879f9');
+                            lasers.splice(j, 1);
+                            
+                            boss.el.style.borderColor = '#4ade80';
+                            setTimeout(() => { if(boss) boss.el.style.borderColor = '#a855f7'; }, 200);
+
+                            if (boss.health <= 0) {
+                                state.score += 800 * state.combo;
+                                state.level++;
+                                state.levelKills = 0;
+                                const nextConf = getLevelConfig(state.level);
+                                state.targetValue = nextConf.target;
+                                
+                                createExplosion(boss.x, boss.y, '#e879f9');
+                                createExplosion(boss.x - 40, boss.y + 10, '#38bdf8');
+                                createExplosion(boss.x + 40, boss.y - 10, '#38bdf8');
+                                createFloatingText("BOSS DEFEATED +800", boss.x, boss.y, '#e879f9');
+                                
+                                boss.el.remove();
+                                boss = null;
+                                state.bossActive = false;
+                                updateUI();
+                            }
+                        } else {
+                            resetCombo();
+                            createExplosion(l.x, l.y, '#ef4444');
+                            lasers.splice(j, 1);
+                            boss.el.style.borderColor = '#ef4444';
+                            setTimeout(() => { if(boss) boss.el.style.borderColor = '#a855f7'; }, 200);
+                            createFloatingText("ABSORBED & REFLECTED!", boss.x, boss.y - 45, '#ef4444');
+                            
+                            spawnInvader(boss.x, boss.y + 65, 2.0, 40);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // Sparkle and Float Text Particle loop
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt * (p.type === 'text' ? 1.2 : 2.5);
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+            // Background Field
+            ctx.fillStyle = '#ffffff';
+            stars.forEach(s => {
+                ctx.globalAlpha = s.size / 2;
+                ctx.fillRect(s.x, s.y, s.size, s.size);
+            });
+            ctx.globalAlpha = 1.0;
+
+            // Danger boundary marking
+            ctx.strokeStyle = 'rgba(244, 63, 94, 0.2)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.moveTo(0, DANGER_ZONE_Y);
+            ctx.lineTo(WIDTH, DANGER_ZONE_Y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Spacecraft
+            ctx.save();
+            ctx.translate(ship.x, ship.y);
+            
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(0, -SHIP_SIZE/2);
+            ctx.lineTo(SHIP_SIZE/2, SHIP_SIZE/2);
+            ctx.lineTo(-SHIP_SIZE/2, SHIP_SIZE/2);
+            ctx.closePath();
+            ctx.fill();
+
+            // Cockpit center holding level-target frequency
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(0, 5, 14, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = '#fde047';
+            ctx.font = '16px "Press Start 2P"';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(state.targetValue, 0, 7);
+
+            ctx.restore();
+
+            // Lasers
+            lasers.forEach(l => {
+                ctx.fillStyle = '#fde047';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#fde047';
+                ctx.fillRect(l.x - l.width/2, l.y, l.width, l.height);
+                
+                ctx.fillStyle = '#000';
+                ctx.shadowBlur = 0;
+                ctx.font = '10px "Press Start 2P"';
+                ctx.fillText(l.value, l.x, l.y + 12);
+            });
+            ctx.shadowBlur = 0;
+
+            // Particles
+            particles.forEach(p => {
+                ctx.globalAlpha = p.life;
+                if (p.type === 'spark') {
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (p.type === 'text') {
+                    ctx.fillStyle = p.color;
+                    ctx.font = '12px "Press Start 2P"';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(p.text, p.x, p.y);
+                }
+            });
+            ctx.globalAlpha = 1.0;
+        }
+    </script>
+</body>
+</html>
